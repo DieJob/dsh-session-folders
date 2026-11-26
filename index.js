@@ -680,10 +680,11 @@ export function apply(ctx, _config) {
             json(res, 405, { error: 'method not allowed' })
             return
           }
+          const options = tempOptions()
           json(res, 200, {
             defaultEnabled: false,
             updatedAt: state.updatedAt,
-            settings: { ...tempOptions() },
+            settings: { tempDir: options.dirName, splitTempByType: options.splitByType },
             tempKinds: [...TEMP_KINDS],
             workspaces: ctx.workspaceRegistry.list().map((workspace) => workspaceRow(ctx, state, workspace)),
           })
@@ -756,7 +757,12 @@ export function apply(ctx, _config) {
                 if (layout !== null) migrated.push(folder.path)
               }
             }
-            json(res, 200, { ok: true, settings: { ...options }, tempKinds: [...TEMP_KINDS], migrated: migrated.length })
+            json(res, 200, {
+              ok: true,
+              settings: { tempDir: options.dirName, splitTempByType: options.splitByType },
+              tempKinds: [...TEMP_KINDS],
+              migrated: migrated.length,
+            })
           }).catch((error) => {
             json(res, error?.statusCode ?? 400, { error: String(error?.message ?? error) })
           })

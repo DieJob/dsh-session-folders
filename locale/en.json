@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session Folders",
-    "description": "Creates summary-named session folders in a workspace and lets a new session inherit an existing session folder."
+    "description": "Creates summary-named session folders in a workspace, keeps temporary files in a typed subfolder, and lets a new session inherit an existing session folder."
   }
 }

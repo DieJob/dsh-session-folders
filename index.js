@@ -23,6 +23,22 @@ const FALLBACK_TITLE = '新会话'
 const MAX_CJK_TITLE = 10
 const MAX_LATIN_TITLE = 20
 const MAX_TITLE_ATTEMPTS = 10000
+const TEMP_DIR_NAME = '_tmp'
+const TEMP_KINDS = ['code', 'data', 'docs', 'media', 'other']
+const TEMP_SECTION = 'session-folders/temp-files'
+const TEMP_README = `# 临时文件 / Temporary files
+
+本目录是当前会话的临时工作区，用于存放中间产物；会话文件夹的根目录只保留最终交付文件。
+
+- \`code/\`  代码与脚本
+- \`data/\`  抓取、导出或中间计算的数据
+- \`docs/\`  文本草稿、转换用的中间文档
+- \`media/\` 截图、录屏、音频等中间媒体
+- \`other/\` 其他临时文件
+
+交付前请清理不再需要的文件。本目录内容默认不纳入 Git。
+`
+const TEMP_GITIGNORE = '*\n!.gitignore\n'
 
 export const name = 'dsh-session-folders'
 export const inject = ['workspaceRegistry']
@@ -53,6 +69,7 @@ function emptyState() {
     folders: {},
     sessionFolders: {},
     pendingInheritance: {},
+    settings: { tempDir: TEMP_DIR_NAME, splitTempByType: true },
     updatedAt: null,
   }
 }
@@ -129,6 +146,16 @@ function normalizeState(raw) {
         fromSessionId: typeof record.fromSessionId === 'string' ? record.fromSessionId : '',
         createdAt: typeof record.createdAt === 'string' ? record.createdAt : null,
       }
+    }
+  }
+
+  if (raw.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)) {
+    const rawName = typeof raw.settings.tempDir === 'string' ? raw.settings.tempDir.trim() : ''
+    if (/^[A-Za-z0-9._-]{1,40}$/u.test(rawName) && rawName !== '.' && rawName !== '..') {
+      state.settings.tempDir = rawName
+    }
+    if (typeof raw.settings.splitTempByType === 'boolean') {
+      state.settings.splitTempByType = raw.settings.splitTempByType
     }
   }
 
@@ -302,6 +329,80 @@ function sanitizeFolderName(title) {
   return name
 }
 
+function tempLayout(folderPath, dirName = TEMP_DIR_NAME, splitByType = true) {
+  const root = join(folderPath, dirName)
+  const layout = { root, splitByType }
+  if (splitByType) {
+    for (const kind of TEMP_KINDS) layout[kind] = join(root, kind)
+  }
+  return layout
+}
+
+function readTempOptions(settings) {
+  const rawName = typeof settings?.tempDir === 'string' ? settings.tempDir.trim() : ''
+  const dirName = /^[A-Za-z0-9._-]{1,40}$/u.test(rawName) && rawName !== '.' && rawName !== '..'
+    ? rawName
+    : TEMP_DIR_NAME
+  const splitByType = settings?.splitTempByType !== false
+  return { dirName, splitByType }
+}
+
+function writeIfMissing(file, content) {
+  if (existsSync(file)) return
+  try {
+    writeFileSync(file, content, { flag: 'wx' })
+  } catch {
+    // another session may have created it concurrently
+  }
+}
+
+/**
+ * Create the temporary-work layout inside a session folder:
+ *
+ *   _tmp/
+ *     README.md
+ *     .gitignore
+ *     code/ data/ docs/ media/ other/
+ *
+ * Returns the layout, or null when the folder is not writable.
+ */
+function ensureTempLayout(folderPath, options = {}) {
+  const { dirName = TEMP_DIR_NAME, splitByType = true } = options
+  const layout = tempLayout(folderPath, dirName, splitByType)
+  try {
+    mkdirSync(layout.root, { recursive: true })
+    if (splitByType) {
+      for (const kind of TEMP_KINDS) mkdirSync(layout[kind], { recursive: true })
+    }
+    writeIfMissing(join(layout.root, 'README.md'), TEMP_README)
+    writeIfMissing(join(layout.root, '.gitignore'), TEMP_GITIGNORE)
+    return layout
+  } catch {
+    return null
+  }
+}
+
+function tempGuidance(folderPath, options = {}) {
+  const { dirName = TEMP_DIR_NAME, splitByType = true } = options
+  const layout = tempLayout(folderPath, dirName, splitByType)
+  const lines = [
+    '## 临时文件放置规则（会话文件夹）',
+    `当前会话文件夹：\`${folderPath}\``,
+    `中间产物、脚本、抓取数据、截图与调试输出请写入 \`${layout.root}\`，不要在会话文件夹根目录堆积临时文件。`,
+  ]
+  if (splitByType) {
+    lines.push(
+      `- \`${layout.code}\`：代码与脚本`,
+      `- \`${layout.data}\`：数据、导出与中间计算结果`,
+      `- \`${layout.docs}\`：文本草稿与中间文档`,
+      `- \`${layout.media}\`：截图、图像、音视频`,
+      `- \`${layout.other}\`：其他临时文件`,
+    )
+  }
+  lines.push('会话文件夹根目录只保留最终交付文件。交付前请确认根目录中的文件都是要交付的成品；临时文件可以留在临时目录中，但不要当作交付物。')
+  return lines.join('\n')
+}
+
 async function createUniqueFolder(parent, title) {
   const base = sanitizeFolderName(title)
   for (let index = 0; index < MAX_TITLE_ATTEMPTS; index += 1) {
@@ -411,11 +512,12 @@ function readJsonBody(req, limit = 16 * 1024) {
   })
 }
 
-export function apply(ctx, config) {
+export function apply(ctx, _config) {
   const logger = ctx.logger ?? console
   const file = statePath(ctx)
   const state = readState(file)
   const preparations = new Map()
+  const tempOptions = () => readTempOptions(state.settings)
 
   function persist() {
     if (!writeState(file, state)) logger.warn?.('[dsh-session-folders] failed to persist state file %s', file)
@@ -431,6 +533,7 @@ export function apply(ctx, config) {
       const folder = state.folders[pending.folderId]
       if (folder === undefined) throw new Error(`inherited folder ${pending.folderId} does not exist`)
       if (!existsSync(folder.path)) throw new Error(`inherited folder path is missing: ${folder.path}`)
+      ensureTempLayout(folder.path, tempOptions())
       session.append('working-directory/change', { cwd: folder.path })
       if (!folder.sessionIds.includes(session.id)) folder.sessionIds.push(session.id)
       state.sessionFolders[session.id] = folder.id
@@ -451,6 +554,7 @@ export function apply(ctx, config) {
 
     const title = deriveFolderTitle(firstText || firstUserTextFromSession(session))
     const created = await createUniqueFolder(workspace.path, title)
+    ensureTempLayout(created.path, tempOptions())
     const record = {
       id: session.id,
       path: created.path,
@@ -494,20 +598,47 @@ export function apply(ctx, config) {
     }
   }, { prepend: true })
 
+  // Adds the temporary-work guidance for the current session folder to every
+  // prompt assembly, so the model keeps temporary files out of the deliverable
+  // root even before a file-producing tool runs.
+  function appendTempGuidance(assembly, session) {
+    if (assembly === undefined || assembly === null || !Array.isArray(assembly.sections)) return assembly
+    if (!session || typeof session.id !== 'string') return assembly
+    const folderId = state.sessionFolders[session.id]
+    if (folderId === undefined) return assembly
+    const folder = state.folders[folderId]
+    if (folder === undefined || !existsSync(folder.path)) return assembly
+    if (!existsSync(join(folder.path, tempOptions().dirName))) ensureTempLayout(folder.path, tempOptions())
+    if (assembly.sections.some((section) => section?.name === TEMP_SECTION)) return assembly
+    return {
+      ...assembly,
+      sections: [
+        ...assembly.sections,
+        { name: TEMP_SECTION, text: tempGuidance(folder.path, tempOptions()) },
+      ],
+    }
+  }
+
   // The assembly fallback covers sessions whose inbox event is not observable
   // (for example a replayed session) and keeps the first prompt's working
   // directory text consistent when no earlier event ran.
   ctx.on(
     'system-prompt/assemble',
     async (_assembly, context, next) => {
-      if (context?.agent !== undefined && context.signal?.aborted !== true) {
+      let agent = context?.agent
+      if (agent !== undefined && context.signal?.aborted !== true) {
         try {
-          await ensureSessionFolder(context.agent)
+          await ensureSessionFolder(agent)
         } catch (error) {
           logger.warn?.('[dsh-session-folders] could not prepare session folder: %s', String(error))
         }
       }
-      return next()
+      const assembly = await next()
+      try {
+        return appendTempGuidance(assembly, agent?.session)
+      } catch {
+        return assembly
+      }
     },
     { prepend: true },
   )
@@ -552,6 +683,8 @@ export function apply(ctx, config) {
           json(res, 200, {
             defaultEnabled: false,
             updatedAt: state.updatedAt,
+            settings: { ...tempOptions() },
+            tempKinds: [...TEMP_KINDS],
             workspaces: ctx.workspaceRegistry.list().map((workspace) => workspaceRow(ctx, state, workspace)),
           })
         },
@@ -574,6 +707,59 @@ export function apply(ctx, config) {
           const url = new URL(req.url ?? '/', 'http://localhost')
           const sessionId = url.searchParams.get('sessionId') ?? ''
           json(res, 200, { sessionId, folder: sessionFolderView(state, sessionId) })
+        },
+      }),
+    )
+
+    scoped.effect(() =>
+      webServer.register({
+        kind: 'exact',
+        path: '/session-folders/settings',
+        handler: (req, res) => {
+          if (!isLoopbackHost(req)) {
+            json(res, 403, { error: 'host not allowed' })
+            return
+          }
+          if (req.method !== 'POST') {
+            json(res, 405, { error: 'method not allowed' })
+            return
+          }
+          if (!isSameOrigin(req)) {
+            json(res, 403, { error: 'cross-origin write refused' })
+            return
+          }
+          const contentType = String(req.headers?.['content-type'] || '').toLowerCase()
+          if (!contentType.startsWith('application/json')) {
+            json(res, 415, { error: 'content-type must be application/json' })
+            return
+          }
+          readJsonBody(req).then((body) => {
+            const next = { ...state.settings }
+            if (typeof body?.tempDir === 'string') {
+              const name = body.tempDir.trim()
+              if (!/^[A-Za-z0-9._-]{1,40}$/u.test(name) || name === '.' || name === '..') {
+                json(res, 400, { error: 'tempDir must be 1-40 characters of letters, digits, dot, dash or underscore' })
+                return
+              }
+              next.tempDir = name
+            }
+            if (typeof body?.splitTempByType === 'boolean') next.splitTempByType = body.splitTempByType
+            const previous = state.settings
+            state.settings = next
+            persist()
+            const options = tempOptions()
+            const migrated = []
+            if (previous.tempDir !== next.tempDir || previous.splitTempByType !== next.splitTempByType) {
+              for (const folder of Object.values(state.folders)) {
+                if (!existsSync(folder.path)) continue
+                const layout = ensureTempLayout(folder.path, options)
+                if (layout !== null) migrated.push(folder.path)
+              }
+            }
+            json(res, 200, { ok: true, settings: { ...options }, tempKinds: [...TEMP_KINDS], migrated: migrated.length })
+          }).catch((error) => {
+            json(res, error?.statusCode ?? 400, { error: String(error?.message ?? error) })
+          })
         },
       }),
     )

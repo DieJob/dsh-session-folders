@@ -11,7 +11,6 @@ A DeepSeek Harness plugin that creates a summary-named subfolder for each sessio
 - **会话目录 / Session folder**：开启后，会话的首次对话会在工作区下创建一个以首条消息摘要命名的文件夹（中文最多 10 个字，英文按单词边界截短），该会话后续的文件操作默认以该目录为工作目录。
 - **继承文件夹 / Inherit folder**：在已有会话的标题栏点击「继承文件夹」，会在同一工作区新建一个会话并让它复用当前会话的文件夹；不复制文件、不迁移对话内容。
 - **同名处理 / Collision handling**：同一工作区中摘要名相同时自动使用 `_1`、`_2` 等后缀；创建目录采用原子操作，避免并发重名。
-- **临时文件子目录 / Temporary-files subfolder**：每个会话文件夹内自动建立 `_tmp` 临时目录（`code`、`data`、`docs`、`media`、`other` 五个子目录），中间产物、脚本与抓取数据写入其中，文件夹根目录只保留最终交付文件；插件还会在系统提示中加入对应放置规则。目录名与是否按类型细分可在「设置 → 会话文件夹」中修改。
 - **跳过代理会话 / Skip agent sessions**：记忆整理（`mnemon-*`）与子代理会话不会创建文件夹，即使这些会话在旧版本里缺少 `parentSession` 标记；由插件注入的提示消息（如 `[dsh-mnemon:…`）也不会被误判成用户首条消息。
 - **随时修改 / Change anytime**：在「设置 → 会话文件夹」中查看所有工作区并切换开关，也可在插件配置页操作。
 
@@ -40,7 +39,6 @@ dsh plugin --profile <profile> add github:DieJob/dsh-session-folders
 - 继承文件夹时共用同一物理目录，不复制文件、不迁移对话内容；新会话的 `working-directory` 指向原文件夹。
 - 只修改会话的工作目录（`working-directory/change`），不改变会话所属工作区及沙箱边界。
 - 同一个文件夹可被多个会话共享；旧会话仍可继续使用同一目录，插件不会阻止并发写入，用户需要自行避免同时修改同一文件。
-- 临时目录布局在创建会话文件夹时建立，`_tmp/README.md` 与 `_tmp/.gitignore` 只在缺失时写入，不会覆盖已有内容；修改临时目录名称或细分开关后，插件会为已有会话文件夹补建新布局，旧目录不会被删除或移动。
 
 ## 许可证 / License
 

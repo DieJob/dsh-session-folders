@@ -1,8 +1,8 @@
 {
   "name": "dsh-session-folders",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "type": "module",
-  "description": "Creates a summary-named folder per session in a workspace, with a temporary-files subfolder, and lets sessions inherit an existing folder. Skips agent-created sessions.",
+  "description": "Creates a summary-named folder per session in a workspace and lets sessions inherit an existing folder. Skips agent-created sessions.",
   "license": "MIT",
   "author": "DieJob",
   "keywords": [

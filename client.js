@@ -9,7 +9,6 @@ window.__ModuleLoader__.load({
     const SESSION_URL = '/session-folders/session'
     const WORKSPACE_URL = '/session-folders/workspace'
     const INHERIT_URL = '/session-folders/inherit'
-    const SETTINGS_URL = '/session-folders/settings'
 
     const DICTS = {
       zh: {
@@ -32,17 +31,6 @@ window.__ModuleLoader__.load({
         'inherit.noFolder': '当前会话还没有会话文件夹。',
         'settings.enabled': '已开启',
         'settings.disabled': '未开启',
-        'temp.title': '临时文件目录',
-        'temp.description': '会话中的中间产物、脚本与抓取数据写入会话文件夹内的独立子目录，文件夹根目录只保留最终交付文件。',
-        'temp.nameLabel': '子目录名称',
-        'temp.splitLabel': '按类型细分子目录',
-        'temp.splitHint': '开启后自动创建 code、data、docs、media、other 五个子目录。',
-        'temp.save': '保存',
-        'temp.saving': '保存中…',
-        'temp.saved': '已保存',
-        'temp.invalid': '名称只能包含字母、数字、点、横线或下划线，长度 1-40。',
-        'temp.failed': '保存失败，请重试。',
-        'temp.migrated': '已为 {count} 个已有会话文件夹补建临时目录',
         'config.summary': '按工作区配置会话文件夹',
         'config.description': '每个工作区的会话文件夹开关如下。',
         'prompt.title': '启用会话文件夹？',
@@ -75,17 +63,6 @@ window.__ModuleLoader__.load({
         'inherit.noFolder': 'This session does not have a session folder yet.',
         'settings.enabled': 'Enabled',
         'settings.disabled': 'Disabled',
-        'temp.title': 'Temporary files folder',
-        'temp.description': 'Intermediate artifacts, scripts and scraped data go into a dedicated subfolder inside each session folder so the folder root keeps only final deliverables.',
-        'temp.nameLabel': 'Subfolder name',
-        'temp.splitLabel': 'Split by type',
-        'temp.splitHint': 'Creates code, data, docs, media and other subfolders automatically.',
-        'temp.save': 'Save',
-        'temp.saving': 'Saving…',
-        'temp.saved': 'Saved',
-        'temp.invalid': 'Name must be 1-40 characters of letters, digits, dot, dash or underscore.',
-        'temp.failed': 'Could not save. Please retry.',
-        'temp.migrated': 'Added the temporary folder to {count} existing session folder(s)',
         'config.summary': 'Configure session folders per workspace',
         'config.description': 'Session-folder switches for each workspace.',
         'prompt.title': 'Enable session folders?',
@@ -185,18 +162,6 @@ window.__ModuleLoader__.load({
       '.dsf-action:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
       '.dsf-action:disabled{opacity:.55;cursor:default}',
       '.dsf-action-error{font-size:11px;line-height:16px;color:var(--dsw-alias-state-error-primary);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.dsf-subtitle{margin:0;font-size:14px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary)}',
-      '.dsf-temp{display:flex;flex-direction:column;gap:12px;padding-top:16px;border-top:.5px solid var(--dsw-alias-border-l2)}',
-      '.dsf-field{display:flex;flex-direction:column;gap:6px}',
-      '.dsf-field-inline{flex-direction:row;align-items:center;justify-content:space-between;gap:16px}',
-      '.dsf-field-text{display:flex;flex-direction:column;gap:2px;min-width:0}',
-      '.dsf-field-label{font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-primary)}',
-      '.dsf-field-input{display:flex;align-items:center;gap:2px;box-sizing:border-box;width:100%;max-width:320px;height:32px;padding:0 10px;border:1px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3)}',
-      '.dsf-field-input:focus-within{border-color:var(--dsw-alias-state-business-primary)}',
-      '.dsf-field-prefix{flex:none;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary)}',
-      '.dsf-input{box-sizing:border-box;flex:1 1 auto;min-width:0;height:100%;padding:0;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;outline:none}',
-      '.dsf-temp-actions{display:flex;align-items:center;gap:12px}',
-      '.dsf-ok{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}',
     ].join('\n')
 
     function installStyles() {
@@ -334,129 +299,6 @@ window.__ModuleLoader__.load({
           )
         }
 
-        function TempSettings() {
-          useLocaleTick(ctx)
-          const [state, setState] = React.useState({ loading: true, error: null, settings: null })
-          const [draft, setDraft] = React.useState(null)
-          const [busy, setBusy] = React.useState(false)
-          const [status, setStatus] = React.useState('')
-          const [statusFailed, setStatusFailed] = React.useState(false)
-
-          React.useEffect(() => {
-            let alive = true
-            fetchJson(STATE_URL)
-              .then((data) => {
-                if (!alive) return
-                const settings = {
-                  tempDir: typeof data?.settings?.tempDir === 'string' ? data.settings.tempDir : '_tmp',
-                  splitTempByType: data?.settings?.splitTempByType !== false,
-                }
-                setState({ loading: false, error: null, settings })
-                setDraft(settings)
-              })
-              .catch((error) => {
-                if (!alive) return
-                setState({ loading: false, error: String(error?.message || error), settings: null })
-              })
-            return () => { alive = false }
-          }, [])
-
-          if (state.loading) return h('div', { className: 'dsf-loading' }, t('settings.loading'))
-          if (state.error !== null || draft === null || state.settings === null) {
-            return h('div', { className: 'dsf-empty' }, t('settings.loadFailed'))
-          }
-
-          const dirty = draft.tempDir !== state.settings.tempDir || draft.splitTempByType !== state.settings.splitTempByType
-
-          function save() {
-            if (busy) return
-            const name = String(draft.tempDir).trim()
-            if (!/^[A-Za-z0-9._-]{1,40}$/u.test(name) || name === '.' || name === '..') {
-              setStatusFailed(true)
-              setStatus(t('temp.invalid'))
-              return
-            }
-            setBusy(true)
-            setStatus('')
-            setStatusFailed(false)
-            fetchJson(SETTINGS_URL, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ tempDir: name, splitTempByType: draft.splitTempByType }),
-            })
-              .then((data) => {
-                if (!data || data.ok !== true) throw new Error(data?.error || t('temp.failed'))
-                const next = {
-                  tempDir: typeof data.settings?.tempDir === 'string' ? data.settings.tempDir : name,
-                  splitTempByType: data.settings?.splitTempByType !== false,
-                }
-                setState((current) => ({ ...current, settings: next }))
-                setDraft(next)
-                setStatusFailed(false)
-                setStatus(data.migrated > 0 ? formatText(t('temp.migrated'), { count: data.migrated }) : t('temp.saved'))
-              })
-              .catch((error) => {
-                setStatusFailed(true)
-                setStatus(String(error?.message || error))
-              })
-              .finally(() => setBusy(false))
-          }
-
-          return h('div', { className: 'dsf-temp' },
-            h('div', { className: 'dsf-section-head' },
-              h('h3', { className: 'dsf-subtitle' }, t('temp.title')),
-              h('p', { className: 'dsf-note' }, t('temp.description')),
-            ),
-            h('div', { className: 'dsf-field' },
-              h('label', { className: 'dsf-field-label', htmlFor: 'dsf-temp-dir' }, t('temp.nameLabel')),
-              h('div', { className: 'dsf-field-input' },
-                h('span', { className: 'dsf-field-prefix', 'aria-hidden': 'true' }, '…/'),
-                h('input', {
-                  id: 'dsf-temp-dir',
-                  className: 'dsf-input',
-                  type: 'text',
-                  value: draft.tempDir,
-                  maxLength: 40,
-                  spellCheck: false,
-                  autoComplete: 'off',
-                  disabled: busy,
-                  onChange: (event) => {
-                    setDraft((current) => ({ ...current, tempDir: event.target.value }))
-                    setStatus('')
-                  },
-                }),
-              ),
-            ),
-            h('div', { className: 'dsf-field dsf-field-inline' },
-              h('div', { className: 'dsf-field-text' },
-                h('span', { className: 'dsf-field-label' }, t('temp.splitLabel')),
-                h('span', { className: 'dsf-note' }, t('temp.splitHint')),
-              ),
-              h('button', {
-                type: 'button',
-                role: 'switch',
-                'aria-checked': draft.splitTempByType ? 'true' : 'false',
-                'aria-label': t('temp.splitLabel'),
-                className: 'dsf-switch' + (draft.splitTempByType ? ' dsf-switch-on' : ''),
-                disabled: busy,
-                onClick: () => {
-                  setDraft((current) => ({ ...current, splitTempByType: !current.splitTempByType }))
-                  setStatus('')
-                },
-              }, h('span', { className: 'dsf-switch-thumb', 'aria-hidden': 'true' })),
-            ),
-            h('div', { className: 'dsf-temp-actions' },
-              h('button', {
-                type: 'button',
-                className: 'dsf-btn dsf-btn-primary',
-                disabled: busy || !dirty,
-                onClick: save,
-              }, busy ? t('temp.saving') : t('temp.save')),
-              status !== '' ? h('span', { className: statusFailed ? 'dsf-error' : 'dsf-ok' }, status) : null,
-            ),
-          )
-        }
-
         function workspaceIdOfSession(sessionId) {
           try {
             const snapshot = ctx.workspaces.list.getSnapshot()
@@ -547,7 +389,6 @@ window.__ModuleLoader__.load({
               h('p', { className: 'dsf-note' }, t('settings.note')),
             ),
             h(WorkspaceListImpl),
-            h(TempSettings),
           )
         }
 
@@ -559,7 +400,6 @@ window.__ModuleLoader__.load({
           return h('div', { className: 'dsf-section' },
             h('p', { className: 'dsf-note' }, t('config.description')),
             h(WorkspaceListImpl),
-            h(TempSettings),
           )
         }
 

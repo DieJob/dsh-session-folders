@@ -40,6 +40,14 @@ const TEMP_README = `# 临时文件 / Temporary files
 `
 const TEMP_GITIGNORE = '*\n!.gitignore\n'
 
+// Sessions created by the harness itself (idle review, subagent delegation)
+// are not conversations the user started. They must never get a folder.
+const AGENT_SESSION_ID_PREFIXES = ['mnemon-', 'subagent-', 'delegate-']
+// Mnemon and other plugins inject their prompt as a genuine user message, so
+// the message source cannot tell them apart from a human. The leading marker
+// can.
+const INJECTED_PROMPT_MARKERS = ['[dsh-mnemon:', '[dsh-subagent', '[subagent:', '[dsh-taskboard']
+
 export const name = 'dsh-session-folders'
 export const inject = ['workspaceRegistry']
 
@@ -184,6 +192,26 @@ function writeState(file, state) {
   }
 }
 
+function isInjectedPrompt(text) {
+  const head = String(text ?? '').trimStart().toLowerCase()
+  if (head === '') return false
+  return INJECTED_PROMPT_MARKERS.some((marker) => head.startsWith(marker))
+}
+
+/**
+ * True when the session id belongs to an agent-created session rather than a
+ * conversation the user opened. Older Mnemon releases wrote idle-review
+ * children without `parentSession`, so the header fields alone are not enough.
+ */
+function isAgentSession(session) {
+  const id = typeof session?.id === 'string' ? session.id : ''
+  if (id !== '' && AGENT_SESSION_ID_PREFIXES.some((prefix) => id.startsWith(prefix))) return true
+  const header = session?.header
+  if (header === null || typeof header !== 'object') return false
+  if (header.origin === 'subagent') return true
+  return false
+}
+
 function hasRealUserMessage(session) {
   let events = []
   try {
@@ -195,7 +223,11 @@ function hasRealUserMessage(session) {
   for (const event of events) {
     if (!event || event.type !== 'user/message') continue
     const kind = event.data?.source?.kind
-    if (kind === undefined || kind === 'user') return true
+    if (kind !== undefined && kind !== 'user') continue
+    // An injected prompt (idle review, task board) arrives with a genuine
+    // user source, so it has to be rejected by its leading marker.
+    if (isInjectedPrompt(messageText(event.data))) return false
+    return true
   }
   return false
 }
@@ -217,7 +249,9 @@ function userTextFromMessage(message) {
   if (message.role !== undefined && message.role !== 'user') return ''
   const kind = message.source?.kind
   if (kind !== undefined && kind !== 'user') return ''
-  return messageText(message)
+  const text = messageText(message)
+  if (isInjectedPrompt(text)) return ''
+  return text
 }
 
 function userTextFromInboxEvent(event) {
@@ -546,6 +580,7 @@ export function apply(ctx, _config) {
     if (session.header?.isSeeded === true) return
     if (session.header?.parentSession !== undefined) return
     if (Number(session.header?.delegationDepth ?? 0) > 0) return
+    if (isAgentSession(session)) return
     if (hasRealUserMessage(session)) return
 
     const workspace = findWorkspace(ctx, session)

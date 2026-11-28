@@ -12,6 +12,7 @@ A DeepSeek Harness plugin that creates a summary-named subfolder for each sessio
 - **继承文件夹 / Inherit folder**：在已有会话的标题栏点击「继承文件夹」，会在同一工作区新建一个会话并让它复用当前会话的文件夹；不复制文件、不迁移对话内容。
 - **同名处理 / Collision handling**：同一工作区中摘要名相同时自动使用 `_1`、`_2` 等后缀；创建目录采用原子操作，避免并发重名。
 - **临时文件子目录 / Temporary-files subfolder**：每个会话文件夹内自动建立 `_tmp` 临时目录（`code`、`data`、`docs`、`media`、`other` 五个子目录），中间产物、脚本与抓取数据写入其中，文件夹根目录只保留最终交付文件；插件还会在系统提示中加入对应放置规则。目录名与是否按类型细分可在「设置 → 会话文件夹」中修改。
+- **跳过代理会话 / Skip agent sessions**：记忆整理（`mnemon-*`）与子代理会话不会创建文件夹，即使这些会话在旧版本里缺少 `parentSession` 标记；由插件注入的提示消息（如 `[dsh-mnemon:…`）也不会被误判成用户首条消息。
 - **随时修改 / Change anytime**：在「设置 → 会话文件夹」中查看所有工作区并切换开关，也可在插件配置页操作。
 
 ## 安装 / Install
